@@ -10,6 +10,7 @@ import os
 import smtplib
 import ssl
 import sys
+import urllib.request
 from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
@@ -105,6 +106,39 @@ def send_email(subject, body):
             s.send_message(msg)
 
 
+def send_push(title, message, click=None, tags="briefcase"):
+    """Phone notification via ntfy.sh. Topic comes from the NTFY_TOPIC secret."""
+    topic = os.environ["NTFY_TOPIC"]
+    payload = {"topic": topic, "title": title[:250], "message": message[:3900], "tags": [tags]}
+    if click:
+        payload["click"] = click
+    req = urllib.request.Request(
+        "https://ntfy.sh/",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    urllib.request.urlopen(req, timeout=30).read()
+
+
+def notify(subject, body, rows):
+    """Push to phone if NTFY_TOPIC is set; also email if SMTP secrets are set."""
+    if os.environ.get("NTFY_TOPIC"):
+        if len(rows) <= 5:
+            # One notification per programme, tapping it opens the apply page.
+            for r in rows:
+                send_push(
+                    f'{r["company"]}: spring week open',
+                    f'{r["programme"]}\nCloses: {r["closing"] or "not listed"}',
+                    click=r["link"] or URL,
+                )
+        else:
+            send_push(subject, body, click=URL)
+    if os.environ.get("SMTP_HOST"):
+        send_email(subject, body)
+    if not os.environ.get("NTFY_TOPIC") and not os.environ.get("SMTP_HOST"):
+        sys.exit("No NTFY_TOPIC or SMTP secrets set, nowhere to send alerts.")
+
+
 def describe(row):
     lines = [f'{row["company"]}: {row["programme"]}']
     if row["eligibility"]:
@@ -145,16 +179,20 @@ def main():
             + "\n\n".join(describe(by_key[k]) for k in sorted(open_now))
             + footer
         )
-        send_email(f"Trackr alerts live: {len(open_now)} spring weeks open now", body)
-        print("First run: baseline saved, confirmation email sent.")
+        summary = "\n".join(f'{by_key[k]["company"]}: {by_key[k]["programme"]} (closes {by_key[k]["closing"] or "?"})' for k in sorted(open_now))
+        if os.environ.get("NTFY_TOPIC"):
+            send_push(f"Trackr alerts live: {len(open_now)} open now", summary, click=URL, tags="white_check_mark")
+        if os.environ.get("SMTP_HOST"):
+            send_email(f"Trackr alerts live: {len(open_now)} spring weeks open now", body)
+        print("First run: baseline saved, confirmation sent.")
     elif newly_open:
         names = ", ".join(by_key[k]["company"] for k in newly_open)
         subject = f"New spring week open: {names}"
         if len(subject) > 120:
             subject = f"{len(newly_open)} new spring weeks open on Trackr"
         body = "\n\n".join(describe(by_key[k]) for k in newly_open) + footer
-        send_email(subject, body)
-        print(f"Emailed {len(newly_open)} newly open programme(s): {names}")
+        notify(subject, body, [by_key[k] for k in newly_open])
+        print(f"Notified {len(newly_open)} newly open programme(s): {names}")
     else:
         print(f"No new openings. {len(open_now)} open, {len(by_key)} tracked.")
 
