@@ -106,10 +106,10 @@ def send_email(subject, body):
             s.send_message(msg)
 
 
-def send_push(title, message, click=None, tags="briefcase"):
+def send_push(title, message, click=None, tags="briefcase", priority=5):
     """Phone notification via ntfy.sh. Topic comes from the NTFY_TOPIC secret."""
     topic = os.environ["NTFY_TOPIC"]
-    payload = {"topic": topic, "title": title[:250], "message": message[:3900], "tags": [tags]}
+    payload = {"topic": topic, "title": title[:250], "message": message[:3900], "tags": [tags], "priority": priority}
     if click:
         payload["click"] = click
     req = urllib.request.Request(
@@ -181,7 +181,7 @@ def main():
         )
         summary = "\n".join(f'{by_key[k]["company"]}: {by_key[k]["programme"]} (closes {by_key[k]["closing"] or "?"})' for k in sorted(open_now))
         if os.environ.get("NTFY_TOPIC"):
-            send_push(f"Trackr alerts live: {len(open_now)} open now", summary, click=URL, tags="white_check_mark")
+            send_push(f"Trackr alerts live: {len(open_now)} open now", summary, click=URL, tags="white_check_mark", priority=3)
         if os.environ.get("SMTP_HOST"):
             send_email(f"Trackr alerts live: {len(open_now)} spring weeks open now", body)
         print("First run: baseline saved, confirmation sent.")
